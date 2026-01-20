@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vlogit Circles PWA</title>
+
+<!-- PWA manifest -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#7c7cff">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #0f0f14;
+  color: white;
+  display: flex;
+  justify-content: center;
+}
+.app {
+  max-width: 500px;
+  width: 100%;
+  padding: 20px;
+}
+h1 {
+  text-align: center;
+  color: #7c7cff;
+}
+.card {
+  background: #1c1c2a;
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.user, .member {
+  padding: 8px;
+  border-radius: 8px;
+  margin: 6px 0;
+}
+.selected {
+  background: #7c7cff;
+  color: black;
+  font-weight: bold;
+}
+button {
+  width: 100%;
+  padding: 12px;
+  border-radius: 10px;
+  border: none;
+  font-size: 16px;
+  cursor: pointer;
+  background: #7c7cff;
+  color: black;
+}
+button:disabled {
+  background: #444;
+  color: #999;
+  cursor: not-allowed;
+}
+input {
+  width: 100%;
+  padding: 10px;
+  margin-top: 10px;
+  border-radius: 8px;
+  border: none;
+}
+.timer {
+  text-align: center;
+  margin-top: 10px;
+  font-size: 14px;
+  color: #aaa;
+}
+.recap {
+  background: #27273a;
+  padding: 10px;
+  margin-top: 10px;
+  border-radius: 10px;
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>🎥 Vlogit Circles</h1>
+
+  <!-- LOGIN -->
+  <div class="card">
+    <h3>Login</h3>
+    <input type="text" id="username" placeholder="Enter your name">
+    <button id="loginBtn">Login</button>
+    <p id="loginStatus"></p>
+  </div>
+
+  <!-- CREATE / JOIN CIRCLE -->
+  <div class="card">
+    <h3>Create / Join Circle</h3>
+    <input type="text" id="circleName" placeholder="Circle name">
+    <button id="createCircleBtn">Create Circle</button>
+    <p id="circleStatus"></p>
+  </div>
+
+  <!-- INVITE USER -->
+  <div class="card">
+    <h3>Invite Member</h3>
+    <input type="text" id="inviteName" placeholder="Enter member name">
+    <button id="inviteBtn">Invite to Circle</button>
+    <p id="inviteStatus"></p>
+    <div id="membersList"></div>
+  </div>
+
+  <!-- DAILY VLOGGER -->
+  <div class="card">
+    <h3>Today's Vlogger</h3>
+    <div id="users"></div>
+    <div class="timer" id="timer"></div>
+  </div>
+
+  <!-- VIDEO UPLOAD -->
+  <div class="card">
+    <h3>Upload Your Vlog</h3>
+    <input type="file" id="videoInput" accept="video/*">
+    <input type="text" id="overlayText" placeholder="Custom overlay text">
+    <button id="uploadBtn" disabled>Upload Video</button>
+    <p id="status"></p>
+  </div>
+
+  <!-- MONTHLY RECAP -->
+  <div class="card">
+    <h3>Monthly Recap / Snippets</h3>
+    <div id="recap"></div>
+  </div>
+</div>
+
+<script>
+/* ================= DATA ================= */
+let circles = {}; // {circleName: [members]}
+let uploads = {}; // {circleName: [{user, fileName, overlay}]}
+let currentUser = "";
+let currentCircle = "";
+
+/* ================= LOGIN ================= */
+const loginBtn = document.getElementById("loginBtn");
+const usernameInput = document.getElementById("username");
+const loginStatus = document.getElementById("loginStatus");
+
+loginBtn.onclick = () => {
+  const name = usernameInput.value.trim();
+  if (!name) {
+    loginStatus.textContent = "❌ Enter your name!";
+    return;
+  }
+  currentUser = name;
+  loginStatus.textContent = `✅ Logged in as ${name}`;
+};
+
+/* ================= CREATE / JOIN CIRCLE ================= */
+const createCircleBtn = document.getElementById("createCircleBtn");
+const circleNameInput = document.getElementById("circleName");
+const circleStatus = document.getElementById("circleStatus");
+
+createCircleBtn.onclick = () => {
+  const circle = circleNameInput.value.trim();
+  if (!circle) return circleStatus.textContent = "❌ Enter a circle name!";
+  if (!currentUser) return circleStatus.textContent = "❌ Login first!";
+  if (!circles[circle]) circles[circle] = [currentUser];
+  else if (!circles[circle].includes(currentUser)) circles[circle].push(currentUser);
+  currentCircle = circle;
+  circleStatus.textContent = `✅ Joined circle: ${circle}`;
+  renderMembers();
+  renderUsers();
+  checkUploadPermission();
+};
+
+/* ================= INVITE MEMBER ================= */
+const inviteBtn = document.getElementById("inviteBtn");
+const inviteNameInput = document.getElementById("inviteName");
+const inviteStatus = document.getElementById("inviteStatus");
+const membersListDiv = document.getElementById("membersList");
+
+inviteBtn.onclick = () => {
+  if (!currentCircle) return inviteStatus.textContent = "❌ Join a circle first!";
+  const name = inviteNameInput.value.trim();
+  if (!name) return inviteStatus.textContent = "❌ Enter a name!";
+  if (!circles[currentCircle].includes(name)) circles[currentCircle].push(name);
+  inviteStatus.textContent = `✅ ${name} added to ${currentCircle}`;
+  renderMembers();
+  renderUsers();
+};
+
+function renderMembers() {
+  membersListDiv.innerHTML = "<strong>Members:</strong>";
+  circles[currentCircle]?.forEach(m => {
+    const div = document.createElement("div");
+    div.className = "member";
+    div.textContent = m;
+    membersListDiv.appendChild(div);
+  });
+}
+
+/* ================= DAILY VLOGGER ================= */
+const usersDiv = document.getElementById("users");
+
+function getSelectedVlogger(circle) {
+  const today = new Date();
+  const daySeed = today.getFullYear() + today.getMonth() + today.getDate();
+  return circles[circle][daySeed % circles[circle].length];
+}
+
+function renderUsers() {
+  if (!currentCircle) return;
+  usersDiv.innerHTML = "";
+  const selectedUser = getSelectedVlogger(currentCircle);
+  circles[currentCircle].forEach(u => {
+    const div = document.createElement("div");
+    div.className = "user" + (u === selectedUser ? " selected" : "");
+    div.textContent = u + (u === selectedUser ? " ← Selected" : "");
+    usersDiv.appendChild(div);
+  });
+}
+
+/* ================= VIDEO UPLOAD ================= */
+const videoInput = document.getElementById("videoInput");
+const overlayInput = document.getElementById("overlayText");
+const uploadBtn = document.getElementById("uploadBtn");
+const statusText = document.getElementById("status");
+
+function checkUploadPermission() {
+  if (!currentCircle || !currentUser) return uploadBtn.disabled = true;
+  const selectedUser = getSelectedVlogger(currentCircle);
+  if (currentUser === selectedUser) {
+    uploadBtn.disabled = false;
+    statusText.textContent = "You can upload today!";
+  } else {
+    uploadBtn.disabled = true;
+    statusText.textContent = "You are not selected to upload today.";
+  }
+}
+
+uploadBtn.onclick = () => {
+  if (!videoInput.files.length) return statusText.textContent = "❌ No video selected.";
+  const file = videoInput.files[0];
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.src = url;
+  video.onloadedmetadata = () => {
+    const duration = video.duration;
+    if (duration < 20 || duration > 180) return statusText.textContent = "❌ Video must be 20s–3min!";
+    if (!uploads[currentCircle]) uploads[currentCircle] = [];
+    uploads[currentCircle].push({user: currentUser, fileName: file.name, overlay: overlayInput.value});
+    statusText.textContent = "✅ Video uploaded! (Local demo)";
+    renderRecap();
+  };
+};
+
+/* ================= MONTHLY RECAP ================= */
+const recapDiv = document.getElementById("recap");
+function renderRecap() {
+  recapDiv.innerHTML = "";
+  if (!uploads[currentCircle] || uploads[currentCircle].length === 0) {
+    recapDiv.textContent = "No videos uploaded yet.";
+    return;
+  }
+  uploads[currentCircle].forEach((v, i) => {
+    const div = document.createElement("div");
+    div.className = "recap";
+    div.textContent = `${i+1}. ${v.user} – ${v.fileName} ${v.overlay ? "(Overlay: " + v.overlay + ")" : ""}`;
+    recapDiv.appendChild(div);
+  });
+}
+
+/* ================= COUNTDOWN ================= */
+const timerText = document.getElementById("timer");
+function updateTimer() {
+  const now = new Date();
+  const midnight = new Date();
+  midnight.setHours(24, 0, 0, 0);
+  const diff = midnight - now;
+  const h = Math.floor(diff / 1000 / 60 / 60);
+  const m = Math.floor((diff / 1000 / 60) % 60);
+  const s = Math.floor((diff / 1000) % 60);
+  timerText.textContent = `⏳ Resets in ${h}h ${m}m ${s}s`;
+  if (diff <= 0 && currentCircle) {
+    renderUsers();
+    checkUploadPermission();
+  }
+}
+setInterval(updateTimer, 1000);
+updateTimer();
+
+/* ================= PWA SERVICE WORKER ================= */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js')
+    .then(() => console.log('Service Worker registered'))
+    .catch(err => console.error('Service Worker failed:', err));
+}
+</script>
+</body>
+</html>
